@@ -1,0 +1,11 @@
+{
+	"name": "Manyetik Alan",
+	"short_name": "Manyetik Alan",
+	"description": "Akım taşıyan bobinde gerilim, akım ve sarım sayısının manyetik alana etkisini gösteren 11. sınıf fizik simülasyonu.",
+	"start_url": "index.html",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#ffffff",
+	"icons": [],
+	"screenshots": []
+}
