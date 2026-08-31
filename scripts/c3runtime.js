@@ -1367,18 +1367,7 @@ function or(l, r)
 }
 
 self.C3_ExpressionFuncs = [
-		() => "",
-		() => 300,
-		() => 1,
-		p => {
-			const f0 = p._GetNode(0).GetBoundMethod();
-			return () => (300 + ((f0() * 600) / 2));
-		},
-		p => {
-			const f0 = p._GetNode(0).GetBoundMethod();
-			return () => f0();
-		},
-		() => 0.2
+
 ];
 
 

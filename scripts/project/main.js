@@ -10,17 +10,37 @@ const TURN_VALUES = [20, 28, 36, 44, 52, 60, 68, 76, 84, 92, 100];
 const METERS_PER_ANIMATION_FRAME = 0.1;
 
 let activeApp = null;
-let activeTransitionCover = null;
+let magneticPreload = null;
+let magneticPreloadReady = false;
+let magneticLoaderRuntime = null;
+let magneticCurrentLayout = "";
+let magneticLoaderStartedAt = 0;
+let magneticLoaderTransitioned = false;
 
 if (typeof runOnStartup === "function")
 {
 	runOnStartup(runtime =>
 		{
+			magneticLoaderRuntime = runtime;
+			magneticPreload = startMagneticPreload(runtime);
+			magneticPreload.promise.then(result =>
+			{
+				magneticPreloadReady = true;
+				if (result.failed > 0)
+					console.warn(`[Manyetik Alan] ${result.failed} asset yüklenemedi.`);
+			});
+			runtime.addEventListener("tick", () => tickMagneticLoader(runtime));
 			runtime.addEventListener("afteranylayoutstart", event =>
 		{
+			magneticCurrentLayout = event.layout.name;
+			if (event.layout.name === "loader")
+			{
+				magneticLoaderStartedAt = performance.now();
+				magneticLoaderTransitioned = false;
+				setLoaderProgress(runtime, 0);
+			}
 			if (event.layout.name === "main")
 			{
-				createMagneticTransitionCover(runtime);
 				createMagneticApp(runtime);
 			}
 			else
@@ -91,56 +111,113 @@ const state = {
 	}
 
 	activeApp = state;
-	waitForMagneticReady(state);
 }
 
-function createMagneticTransitionCover(runtime)
+function startMagneticPreload(runtime)
 {
-	removeMagneticTransitionCover();
-	const cover = document.createElement("div");
-	cover.id = "manyetik-transition-cover";
-	cover.innerHTML = `
-		<div class="magnetic-transition-stage">
-			<img class="magnetic-transition-frame" alt="">
-		</div>
-	`;
-	document.body.appendChild(cover);
-	const frame = cover.querySelector(".magnetic-transition-frame");
-	const framePath = backgroundPath(MID_FRAME);
-	frame.src = asset(framePath);
-	const projectPath = framePath.slice("files/".length);
-	const urlPromise = runtime?.assets?.getProjectFileUrl
-		? runtime.assets.getProjectFileUrl(projectPath)
-		: Promise.resolve(asset(framePath));
-	urlPromise.then(url => frame.src = url).catch(() => {});
-	activeTransitionCover = cover;
-}
+	const paths = magneticPreloadPaths();
+	const state = { total: paths.length, completed: 0, failed: 0, urls: new Map() };
+	const concurrency = 8;
+	let nextIndex = 0;
 
-function removeMagneticTransitionCover()
-{
-	activeTransitionCover?.remove();
-	activeTransitionCover = null;
-	document.getElementById("manyetik-transition-cover")?.remove();
-}
-
-function waitForMagneticReady(state)
-{
-	const startedAt = performance.now();
-	const check = () =>
+	magneticPreload = state;
+	const worker = async () =>
 	{
-		if (activeApp !== state)
-			return;
-		const images = [...state.host.querySelectorAll("img")];
-		const ready = images.length > 0 && images.every(image => image.complete && image.naturalWidth > 0);
-		const timedOut = performance.now() - startedAt >= 3000;
-		if (ready || timedOut)
+		while (nextIndex < paths.length)
 		{
-			removeMagneticTransitionCover();
-			return;
+			const path = paths[nextIndex++];
+			const url = await preloadMagneticImage(runtime, path);
+			if (url)
+				state.urls.set(path, url);
+			else
+				state.failed++;
+			state.completed++;
 		}
-		requestAnimationFrame(check);
 	};
-	requestAnimationFrame(check);
+
+	state.promise = Promise.all(Array.from({ length: concurrency }, worker)).then(() => state);
+	return state;
+}
+
+function magneticPreloadPaths()
+{
+	const paths = [];
+	const add = path => paths.push(path);
+	for (let frame = 0; frame < FRAME_COUNT; frame++)
+		add(backgroundPath(frame));
+	for (const folder of ["magnet-1", "magnet-2"])
+	{
+		for (let frame = 0; frame < FRAME_COUNT; frame++)
+		{
+			const originalFrame = frame;
+			const sequenceFrame = FRAME_COUNT - 1 - frame;
+			add(`files/manyetik/${folder}/_${String(sequenceFrame).padStart(4, "0")}_img${String(originalFrame).padStart(4, "0")}.png`);
+		}
+	}
+	for (const folder of ["power-1", "power-2"])
+		for (let frame = 0; frame < POWER_VALUES.length; frame++)
+			add(`files/manyetik/${folder}/img${String(frame).padStart(4, "0")}.png`);
+	for (let frame = 0; frame < COIL_FRAME_COUNT; frame++)
+		add(`files/manyetik/bobinsarımçıktı2/img${String(frame).padStart(4, "0")}.png`);
+	[
+		"akim1.png", "akim2.png", "Bobin Sarım Sayısı.png", "bobindestekayak.png",
+		"bobinsarımsayısıbt.png", "Gerilimbt.png", "gückaynagiparemetre.png", "İvmebt.png",
+		"kablo1.png", "kablo2.png", "manyetikalanbt.png", "paylasbt.png", "sesbt-1.png",
+		"sesbt.png", "tamekranbt.png", "yenilebt.png"
+	].forEach(file => add(`files/manyetik/${file}`));
+	return [...new Set(paths)];
+}
+
+async function preloadMagneticImage(runtime, path)
+{
+	const projectPath = path.startsWith("files/") ? path.slice("files/".length) : path;
+	const candidates = [];
+	if (runtime?.assets?.getProjectFileUrl)
+	{
+		try { candidates.push(await runtime.assets.getProjectFileUrl(projectPath)); }
+		catch (_) {}
+	}
+	candidates.push(...directAssetCandidates(path));
+	for (const url of [...new Set(candidates.filter(Boolean))])
+	{
+		if (await imageLoads(url))
+			return url;
+	}
+	return "";
+}
+
+function imageLoads(url)
+{
+	return new Promise(resolve =>
+	{
+		const image = new Image();
+		image.onload = () => resolve(true);
+		image.onerror = () => resolve(false);
+		image.src = url;
+	});
+}
+
+function tickMagneticLoader(runtime)
+{
+	if (magneticCurrentLayout !== "loader")
+		return;
+	const preloadState = magneticPreload;
+	const progress = preloadState?.total ? preloadState.completed / preloadState.total : 0;
+	setLoaderProgress(runtime, progress);
+	const minimumTimePassed = performance.now() - magneticLoaderStartedAt >= 900;
+	if (magneticPreloadReady && minimumTimePassed && !magneticLoaderTransitioned)
+	{
+		magneticLoaderTransitioned = true;
+		setLoaderProgress(runtime, 1);
+		runtime.goToLayout("main");
+	}
+}
+
+function setLoaderProgress(runtime, progress)
+{
+	const loaderFill = runtime?.objects?.loaderFill?.getFirstInstance?.();
+	if (loaderFill)
+		loaderFill.width = 600 * Math.max(0, Math.min(1, progress));
 }
 
 function removeMagneticApp()
@@ -157,7 +234,6 @@ function removeMagneticApp()
 		activeApp.runtime.removeEventListener?.("tick", activeApp.tickHandler);
 	activeApp.host.remove();
 	activeApp = null;
-	removeMagneticTransitionCover();
 }
 
 function magneticMarkup()
@@ -220,7 +296,7 @@ function loadMagneticAssets(state)
 		setProjectAsset(state, element, element.dataset.projectAsset, `asset${index}`);
 	});
 	setProjectAsset(state, state.support, "files/manyetik/bobindestekayak.png", "supportAsset");
-	setProjectAsset(state, state.background, backgroundPath(0), "backgroundAsset");
+	setProjectAsset(state, state.background, backgroundPath(MID_FRAME), "backgroundAsset");
 	setProjectAsset(state, state.power, powerPath(state), "powerAsset");
 	setProjectAsset(state, state.cable, cablePath(state), "cableAsset");
 	setProjectAsset(state, state.coil, coilPath(state), "coilAsset");
@@ -553,28 +629,48 @@ function setProjectAsset(state, element, path, stateKey)
 	if (!element || state[stateKey] === path)
 		return;
 	state[stateKey] = path;
-	// Set a direct project-relative URL immediately. On slower mobile devices
-	// getProjectFileUrl can resolve after the first paint, which otherwise
-	// leaves dynamic layers (especially the magnet) temporarily blank.
-	element.src = asset(path);
+	const cachedUrl = magneticPreload?.urls?.get(path);
+	const candidates = [...new Set([cachedUrl, ...directAssetCandidates(path)].filter(Boolean))];
+	// The preloader resolves the Construct project URL before the main scene
+	// starts. The direct candidates remain as a fallback for standalone preview.
+	let candidateIndex = 0;
+	const loadNext = () =>
+	{
+		if (candidateIndex < candidates.length)
+			element.src = candidates[candidateIndex++];
+	};
+	element.onerror = () =>
+	{
+		loadNext();
+	};
+	loadNext();
 	const projectPath = path.startsWith("files/") ? path.slice("files/".length) : path;
 	const urlPromise = state.runtime?.assets?.getProjectFileUrl
 		? state.runtime.assets.getProjectFileUrl(projectPath)
-		: Promise.resolve(asset(path));
+		: Promise.resolve(cachedUrl || candidates[0]);
 	urlPromise.then(url =>
 	{
 		if (state[stateKey] === path)
 			element.src = url;
 	}).catch(() =>
 	{
-		if (state[stateKey] === path)
-			element.src = asset(path);
+		if (state[stateKey] === path && !element.src)
+			element.src = candidates[0];
 	});
 }
 
 function asset(path)
 {
-	return new URL(`../${path}`, import.meta.url).href;
+	return directAssetCandidates(path)[0];
+}
+
+function directAssetCandidates(path)
+{
+	const projectPath = path.startsWith("files/") ? path.slice("files/".length) : path;
+	return [
+		new URL(`../${projectPath}`, import.meta.url).href,
+		new URL(`../${path}`, import.meta.url).href
+	];
 }
 
 function formatNumber(value, digits)
@@ -628,9 +724,6 @@ function injectMagneticStyles()
 		html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: Arial, Helvetica, sans-serif; }
 		#manyetik-alan-host { position: fixed; inset: 0; z-index: 9999; overflow: hidden; user-select: none; background: #000; }
 		.magnetic-stage { position: absolute; left: 50%; top: 50%; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform-origin: center center; overflow: hidden; background: #9aafc2; }
-		#manyetik-transition-cover { position: fixed; inset: 0; z-index: 10001; overflow: hidden; background: #9aafc2; }
-		.magnetic-transition-stage { position: absolute; inset: 0; display: grid; place-items: center; background: #9aafc2; }
-		.magnetic-transition-frame { display: block; width: 100%; height: 100%; object-fit: contain; }
 		.scene-layer { position: absolute; inset: 0; z-index: 0; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; object-fit: cover; }
 		.support-layer { position: absolute; left: 333px; top: 171px; z-index: 1; width: 684px; height: 753px; }
 		.power-layer { position: absolute; inset: 0; z-index: 2; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; pointer-events: none; }
