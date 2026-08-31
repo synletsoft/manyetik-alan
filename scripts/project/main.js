@@ -10,15 +10,19 @@ const TURN_VALUES = [20, 28, 36, 44, 52, 60, 68, 76, 84, 92, 100];
 const METERS_PER_ANIMATION_FRAME = 0.1;
 
 let activeApp = null;
+let activeTransitionCover = null;
 
 if (typeof runOnStartup === "function")
 {
 	runOnStartup(runtime =>
-	{
-		runtime.addEventListener("afteranylayoutstart", event =>
+		{
+			runtime.addEventListener("afteranylayoutstart", event =>
 		{
 			if (event.layout.name === "main")
+			{
+				createMagneticTransitionCover(runtime);
 				createMagneticApp(runtime);
+			}
 			else
 				removeMagneticApp();
 		});
@@ -87,6 +91,56 @@ const state = {
 	}
 
 	activeApp = state;
+	waitForMagneticReady(state);
+}
+
+function createMagneticTransitionCover(runtime)
+{
+	removeMagneticTransitionCover();
+	const cover = document.createElement("div");
+	cover.id = "manyetik-transition-cover";
+	cover.innerHTML = `
+		<div class="magnetic-transition-stage">
+			<img class="magnetic-transition-frame" alt="">
+		</div>
+	`;
+	document.body.appendChild(cover);
+	const frame = cover.querySelector(".magnetic-transition-frame");
+	const framePath = backgroundPath(MID_FRAME);
+	frame.src = asset(framePath);
+	const projectPath = framePath.slice("files/".length);
+	const urlPromise = runtime?.assets?.getProjectFileUrl
+		? runtime.assets.getProjectFileUrl(projectPath)
+		: Promise.resolve(asset(framePath));
+	urlPromise.then(url => frame.src = url).catch(() => {});
+	activeTransitionCover = cover;
+}
+
+function removeMagneticTransitionCover()
+{
+	activeTransitionCover?.remove();
+	activeTransitionCover = null;
+	document.getElementById("manyetik-transition-cover")?.remove();
+}
+
+function waitForMagneticReady(state)
+{
+	const startedAt = performance.now();
+	const check = () =>
+	{
+		if (activeApp !== state)
+			return;
+		const images = [...state.host.querySelectorAll("img")];
+		const ready = images.length > 0 && images.every(image => image.complete && image.naturalWidth > 0);
+		const timedOut = performance.now() - startedAt >= 3000;
+		if (ready || timedOut)
+		{
+			removeMagneticTransitionCover();
+			return;
+		}
+		requestAnimationFrame(check);
+	};
+	requestAnimationFrame(check);
 }
 
 function removeMagneticApp()
@@ -103,6 +157,7 @@ function removeMagneticApp()
 		activeApp.runtime.removeEventListener?.("tick", activeApp.tickHandler);
 	activeApp.host.remove();
 	activeApp = null;
+	removeMagneticTransitionCover();
 }
 
 function magneticMarkup()
@@ -114,7 +169,7 @@ function magneticMarkup()
 			<img class="power-layer" data-role="power" alt="">
 			<img class="cable-layer" data-role="cable" alt="">
 			<img class="coil-layer" data-role="coil" alt="Akım makarası">
-			<img class="magnet-layer" data-role="magnet" alt="">
+			<img class="magnet-layer" data-role="magnet" alt="" loading="eager" decoding="async">
 			<button class="scene-hit power-hit" type="button" data-action="select-power" aria-label="Güç kaynağı voltajını ayarla"></button>
 			<button class="scene-hit coil-hit" type="button" data-action="select-coil" aria-label="Bobin sarım sayısını ayarla"></button>
 			<button class="scene-hit magnet-hit" type="button" data-action="swap-magnet" aria-label="Mıknatıs yönünü değiştir"></button>
@@ -498,6 +553,10 @@ function setProjectAsset(state, element, path, stateKey)
 	if (!element || state[stateKey] === path)
 		return;
 	state[stateKey] = path;
+	// Set a direct project-relative URL immediately. On slower mobile devices
+	// getProjectFileUrl can resolve after the first paint, which otherwise
+	// leaves dynamic layers (especially the magnet) temporarily blank.
+	element.src = asset(path);
 	const projectPath = path.startsWith("files/") ? path.slice("files/".length) : path;
 	const urlPromise = state.runtime?.assets?.getProjectFileUrl
 		? state.runtime.assets.getProjectFileUrl(projectPath)
@@ -568,13 +627,16 @@ function injectMagneticStyles()
 	style.textContent = `
 		html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: Arial, Helvetica, sans-serif; }
 		#manyetik-alan-host { position: fixed; inset: 0; z-index: 9999; overflow: hidden; user-select: none; background: #000; }
-		.magnetic-stage { position: absolute; left: 50%; top: 50%; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform-origin: center center; overflow: hidden; }
+		.magnetic-stage { position: absolute; left: 50%; top: 50%; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform-origin: center center; overflow: hidden; background: #9aafc2; }
+		#manyetik-transition-cover { position: fixed; inset: 0; z-index: 10001; overflow: hidden; background: #9aafc2; }
+		.magnetic-transition-stage { position: absolute; inset: 0; display: grid; place-items: center; background: #9aafc2; }
+		.magnetic-transition-frame { display: block; width: 100%; height: 100%; object-fit: contain; }
 		.scene-layer { position: absolute; inset: 0; z-index: 0; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; object-fit: cover; }
 		.support-layer { position: absolute; left: 333px; top: 171px; z-index: 1; width: 684px; height: 753px; }
 		.power-layer { position: absolute; inset: 0; z-index: 2; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; pointer-events: none; }
 		.cable-layer { position: absolute; left: 315px; top: 625px; z-index: 3; width: 662px; height: 269px; pointer-events: none; }
 		.coil-layer { position: absolute; inset: 0; z-index: 4; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform: translateY(8px); pointer-events: none; }
-		.magnet-layer { position: absolute; left: 984px; top: 564px; z-index: 5; width: 765px; height: 93px; pointer-events: none; }
+		.magnet-layer { position: absolute; left: 984px; top: 564px; z-index: 5; display: block; width: 765px; height: 93px; object-fit: fill; opacity: 1; visibility: visible; pointer-events: none; }
 		.scene-hit { position: absolute; z-index: 6; display: block; padding: 0; border: 0; background: transparent; cursor: pointer; }
 		.power-hit { left: 0; top: 570px; width: 405px; height: 375px; }
 		.coil-hit { left: 345px; top: 523px; width: 670px; height: 150px; }
