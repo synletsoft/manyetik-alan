@@ -58,7 +58,7 @@ function createMagneticApp(runtime)
 	removeMagneticApp();
 	injectMagneticStyles();
 
-const state = {
+	const state = {
 		runtime,
 		voltageIndex: 0,
 		turnIndex: 0,
@@ -66,6 +66,7 @@ const state = {
 		direction: 1,
 		magnetOrientation: 1,
 		phase: "idle",
+		results: [],
 		sound: true,
 		attentionActive: true,
 		attentionRevealAt: 0,
@@ -91,7 +92,7 @@ const state = {
 	state.magnet = host.querySelector('[data-role="magnet"]');
 	state.coil = host.querySelector('[data-role="coil"]');
 	state.currentDirectionImage = host.querySelector('[data-role="current-direction"]');
-	state.panelBackground = host.querySelector('[data-role="panel-background"]');
+	state.notebook = host.querySelector("#experiment-book");
 	state.parameterInput = host.querySelector('[data-control="parameter"]');
 
 	loadMagneticAssets(state);
@@ -160,8 +161,8 @@ function magneticPreloadPaths()
 	for (let frame = 0; frame < COIL_FRAME_COUNT; frame++)
 		add(`files/manyetik/bobinsarımçıktı2/img${String(frame).padStart(4, "0")}.png`);
 	[
-		"akim1.png", "akim2.png", "Bobin Sarım Sayısı.png", "bobindestekayak.png",
-		"bobinsarımsayısıbt.png", "Gerilimbt.png", "gückaynagiparemetre.png", "İvmebt.png",
+		"akim1.png", "akim2.png", "bobindestekayak.png",
+		"bobinsarımsayısıbt.png", "Gerilimbt.png", "İvmebt.png",
 		"kablo1.png", "kablo2.png", "manyetikalanbt.png", "paylasbt.png", "sesbt-1.png",
 		"sesbt.png", "tamekranbt.png", "yenilebt.png"
 	].forEach(file => add(`files/manyetik/${file}`));
@@ -278,12 +279,38 @@ function magneticMarkup()
 				<button class="image-button" type="button" data-action="fullscreen" aria-label="Tam ekran"><img data-project-asset="files/manyetik/tamekranbt.png" alt=""></button>
 			</nav>
 
-			<div class="panel-window mode-voltage">
-				<img class="panel-background-layer" data-role="panel-background" alt="">
+			<button class="book-toggle" data-action="notebook" type="button" aria-expanded="false" aria-controls="experiment-book">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="16" height="18" rx="2"/><path d="M3 7h4M3 12h4M3 17h4M11 8h6M11 12h6M11 16h4"/></svg>
+				Deney defteri <span data-role="result-count">0</span>
+			</button>
+			<section id="experiment-book" aria-label="Deney defteri" hidden>
+				<header><strong>Deney defteri</strong>
+					<button type="button" data-action="clear-results">Kayıtları sil</button>
+					<button type="button" data-action="close-book" aria-label="Defteri kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg></button>
+				</header>
+				<div class="record-scroll" tabindex="0">
+					<table>
+						<thead><tr><th>No</th><th>Gerilim<br>(V)</th><th>Sarım<br>sayısı</th><th>Alan<br>(T)</th><th>İvme<br>(m/s²)</th><th>Etki</th></tr></thead>
+						<tbody data-role="results"></tbody>
+					</table>
+					<p data-role="empty-book">Deney tamamlandığında sonuçlar burada görünür.</p>
+				</div>
+			</section>
+
+			<div class="panel-window">
 				<div class="parameter-value" data-role="parameter-value">0 V</div>
-				<input class="parameter-range" data-control="parameter" type="range" min="0" max="25" step="5" value="0" aria-label="Gerilim">
-				<button class="panel-hit start-hit" type="button" data-action="start" aria-label="Başlat"><span class="button-icon" aria-hidden="true">▶</span><span class="btn-label">Başlat</span></button>
-				<button class="panel-hit reset-hit" type="button" data-action="reset" aria-label="Sıfırla"><span class="button-icon" aria-hidden="true">↻</span><span class="btn-label">Sıfırla</span></button>
+				<label for="magnetic-parameter" data-role="parameter-label">Gerilim (V)</label>
+				<input id="magnetic-parameter" class="parameter-range" data-control="parameter" type="range" min="0" max="25" step="5" value="0" aria-label="Gerilim">
+				<div class="parameter-ticks" aria-hidden="true"></div>
+				<button class="panel-hit start-hit" type="button" data-action="start" aria-label="Başlat">
+					<svg class="play-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4L20 12L6 20Z" fill="currentColor"/></svg>
+					<svg class="pause-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="5"/></svg>
+					<span class="btn-label">Başlat</span>
+				</button>
+				<button class="panel-hit reset-hit" type="button" data-action="reset" aria-label="Sıfırla">
+					<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1.5 7"/></svg>
+					<span class="btn-label">Sıfırla</span>
+				</button>
 			</div>
 		</div>
 	`;
@@ -301,7 +328,6 @@ function loadMagneticAssets(state)
 	setProjectAsset(state, state.cable, cablePath(state), "cableAsset");
 	setProjectAsset(state, state.coil, coilPath(state), "coilAsset");
 	setProjectAsset(state, state.magnet, magnetPath(state), "magnetAsset");
-	setProjectAsset(state, state.panelBackground, panelPath(state), "panelBackgroundAsset");
 }
 
 function wireMagneticControls(state)
@@ -369,8 +395,14 @@ function wireMagneticControls(state)
 				state.clickedTargets.power = true;
 				recenterMagneticMotion(state);
 			}
+			else if (action === "notebook" || action === "close-book")
+				showNotebook(state, action === "notebook" && state.notebook.hidden);
+			else if (action === "clear-results")
+				clearNotebook(state);
 			else if (action === "start")
 			{
+				if (!POWER_VALUES[state.voltageIndex])
+					return;
 				if (state.phase === "running")
 					state.phase = "paused";
 				else
@@ -383,7 +415,14 @@ function wireMagneticControls(state)
 				}
 			}
 			else if (action === "reset" || action === "reset-all")
+			{
 				resetMagneticApp(state);
+				if (action === "reset-all")
+				{
+					clearNotebook(state);
+					showNotebook(state, false);
+				}
+			}
 			else if (action === "reverse")
 				state.direction *= -1;
 			else if (action === "sound")
@@ -401,6 +440,46 @@ function wireMagneticControls(state)
 	});
 }
 
+function showNotebook(state, open)
+{
+	state.notebook.hidden = !open;
+	state.host.querySelector('[data-action="notebook"]').setAttribute("aria-expanded", String(open));
+}
+
+function clearNotebook(state)
+{
+	state.results.length = 0;
+	state.host.querySelector('[data-role="results"]').replaceChildren();
+	state.host.querySelector('[data-role="empty-book"]').hidden = false;
+	state.host.querySelector('[data-role="result-count"]').textContent = "0";
+}
+
+function recordExperiment(state)
+{
+	// Capture the readings before returning the live instruments to zero.
+	const row = [
+		state.results.length + 1,
+		POWER_VALUES[state.voltageIndex],
+		TURN_VALUES[state.turnIndex],
+		formatNumber(0.00125 * fieldStrengthRatio(state), 5),
+		formatNumber(state.frameAcceleration * METERS_PER_ANIMATION_FRAME, 2),
+		facingPoles(state) === "same" ? "İtme" : "Çekme"
+	];
+	state.results.push(row);
+	const tr = document.createElement("tr");
+	for (const value of row)
+	{
+		const cell = document.createElement("td");
+		cell.textContent = String(value);
+		tr.appendChild(cell);
+	}
+	state.host.querySelector('[data-role="results"]').prepend(tr);
+	state.host.querySelector('[data-role="empty-book"]').hidden = true;
+	state.host.querySelector('[data-role="result-count"]').textContent = String(state.results.length);
+	showNotebook(state, true);
+	state.notebook.querySelector(".record-scroll").scrollTop = 0;
+}
+
 function updateParameterInput(state)
 {
 	const voltageMode = state.mode === "voltage";
@@ -410,6 +489,23 @@ function updateParameterInput(state)
 	state.parameterInput.value = String(voltageMode ? POWER_VALUES[state.voltageIndex] : TURN_VALUES[state.turnIndex]);
 	state.parameterInput.setAttribute("aria-label", voltageMode ? "Gerilim" : "Bobin sarım sayısı");
 	state.parameterInput.disabled = state.phase !== "idle";
+	const values = voltageMode ? POWER_VALUES : TURN_VALUES;
+	const idx = voltageMode ? state.voltageIndex : state.turnIndex;
+	state.parameterInput.style.setProperty("--fill", (100 * idx / (values.length - 1)) + "%");
+	if (state.displayMode !== state.mode)
+	{
+		state.displayMode = state.mode;
+		state.host.querySelector('[data-role="parameter-label"]').textContent = voltageMode ? "Gerilim (V)" : "Bobin sarım sayısı";
+		const ticks = state.host.querySelector(".parameter-ticks");
+		ticks.replaceChildren();
+		values.forEach((value, index) =>
+		{
+			const tick = document.createElement("span");
+			tick.style.left = (100 * index / (values.length - 1)) + "%";
+			tick.textContent = String(value);
+			ticks.appendChild(tick);
+		});
+	}
 }
 
 function resetMagneticApp(state)
@@ -421,6 +517,7 @@ function resetMagneticApp(state)
 	state.magnetOrientation = 1;
 	state.phase = "idle";
 	state.attentionActive = true;
+	state.clickedTargets = { power: false, coil: false, magnet: false };
 	state.attentionRevealAt = 0;
 	recenterMagneticMotion(state);
 	updateParameterInput(state);
@@ -461,6 +558,7 @@ function tickMagneticApp(state, time)
 			if ((distanceToTarget > 0 && state.backgroundFrame >= targetFrame) || (distanceToTarget < 0 && state.backgroundFrame <= targetFrame))
 			{
 				state.backgroundFrame = targetFrame;
+				recordExperiment(state);
 				state.phase = "idle";
 				state.attentionActive = false;
 				state.attentionRevealAt = time + 1000;
@@ -468,7 +566,7 @@ function tickMagneticApp(state, time)
 			}
 		}
 	}
-	else
+	else if (state.phase !== "paused")
 		state.frameAcceleration = 0;
 	renderMagneticApp(state);
 	if (!state.runtime)
@@ -525,13 +623,10 @@ function renderMagneticApp(state)
 	const isPaused = state.phase === "paused";
 	startButton.classList.toggle("is-running", isRunning);
 	startButton.classList.toggle("is-paused", isPaused);
-	startButton.querySelector(".btn-label").textContent = isRunning ? "Durdur" : isPaused ? "Devam Et" : "Başlat";
-	startButton.querySelector(".button-icon").textContent = isRunning ? "■" : "▶";
-	startButton.setAttribute("aria-label", isRunning ? "Durdur" : isPaused ? "Devam Et" : "Başlat");
-	const panelWindow = state.host.querySelector(".panel-window");
-	panelWindow.classList.toggle("mode-voltage", state.mode === "voltage");
-	panelWindow.classList.toggle("mode-turns", state.mode === "turns");
-	setProjectAsset(state, state.panelBackground, panelPath(state), "panelBackgroundAsset");
+	startButton.querySelector(".btn-label").textContent = isRunning ? "Duraklat" : isPaused ? "Devam Et" : "Başlat";
+	startButton.disabled = voltage === 0;
+	startButton.title = voltage === 0 ? "Başlamak için gerilimi artırın" : "";
+	startButton.setAttribute("aria-label", isRunning ? "Duraklat" : isPaused ? "Devam Et" : "Başlat");
 	updateParameterInput(state);
 }
 
@@ -609,13 +704,6 @@ function magnetPath(state)
 	const sequenceFrame = FRAME_COUNT - 1 - state.backgroundFrame;
 	const originalFrame = FRAME_COUNT - 1 - sequenceFrame;
 	return `files/manyetik/${folder}/_${String(sequenceFrame).padStart(4, "0")}_img${String(originalFrame).padStart(4, "0")}.png`;
-}
-
-function panelPath(state)
-{
-	return state.mode === "voltage"
-		? "files/manyetik/gückaynagiparemetre.png"
-		: "files/manyetik/Bobin Sarım Sayısı.png";
 }
 
 function updateScale(state)
@@ -725,13 +813,13 @@ function injectMagneticStyles()
 		#manyetik-alan-host { position: fixed; inset: 0; z-index: 9999; overflow: hidden; user-select: none; background: #000; }
 		.magnetic-stage { position: absolute; left: 50%; top: 50%; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform-origin: center center; overflow: hidden; background: #9aafc2; }
 		.scene-layer { position: absolute; inset: 0; z-index: 0; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; object-fit: cover; }
-		.support-layer { position: absolute; left: 333px; top: 171px; z-index: 1; width: 684px; height: 753px; }
-		.power-layer { position: absolute; inset: 0; z-index: 2; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; pointer-events: none; }
-		.cable-layer { position: absolute; left: 315px; top: 625px; z-index: 3; width: 662px; height: 269px; pointer-events: none; }
-		.coil-layer { position: absolute; inset: 0; z-index: 4; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform: translateY(8px); pointer-events: none; }
+		.support-layer { position: absolute; left: 333px; top: 171px; z-index: 3; width: 684px; height: 753px; }
+		.power-layer { position: absolute; inset: 0; transform: translateY(7px); z-index: 1; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; pointer-events: none; }
+		.cable-layer { position: absolute; left: 315px; top: 625px; z-index: 2; transform-origin: 0 0; transform: skewY(-1.65deg); width: 662px; height: 269px; pointer-events: none; }
+		.coil-layer { position: absolute; inset: 0; z-index: 4; width: ${GAME_WIDTH}px; height: ${GAME_HEIGHT}px; transform: translateY(1px); pointer-events: none; }
 		.magnet-layer { position: absolute; left: 984px; top: 564px; z-index: 5; display: block; width: 765px; height: 93px; object-fit: fill; opacity: 1; visibility: visible; pointer-events: none; }
 		.scene-hit { position: absolute; z-index: 6; display: block; padding: 0; border: 0; background: transparent; cursor: pointer; }
-		.power-hit { left: 0; top: 570px; width: 405px; height: 375px; }
+		.power-hit { left: 0; top: 577px; width: 405px; height: 375px; }
 		.coil-hit { left: 345px; top: 523px; width: 670px; height: 150px; }
 		.magnet-hit { left: 1300px; top: 475px; width: 480px; height: 220px; }
 		.scene-hit:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
@@ -762,26 +850,46 @@ function injectMagneticStyles()
 		.image-button img { display: block; width: 84px; height: 84px; }
 		.image-button:hover, .image-button:focus-visible { transform: translateY(-2px); filter: brightness(1.05); }
 		.image-button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 50%; }
-		.panel-window { position: absolute; left: 560px; top: 900px; z-index: 10; width: 870px; height: 180px; overflow: hidden; }
-		.panel-background-layer { display: block; width: 870px; height: 200px; pointer-events: none; }
-		.parameter-range { position: absolute; left: 164px; top: 88px; z-index: 12; width: 446px; height: 48px; margin: 0; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; }
-		.parameter-range::-webkit-slider-runnable-track { height: 34px; border: 2px solid #d1d1d1; border-radius: 20px; background: #f4f4f4; box-shadow: inset 0 2px 5px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .16); }
-		.parameter-range::-moz-range-track { height: 34px; border: 2px solid #d1d1d1; border-radius: 20px; background: #f4f4f4; box-shadow: inset 0 2px 5px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .16); }
-		.parameter-range::-webkit-slider-thumb { width: 62px; height: 62px; margin-top: -16px; border: 2px solid #aaa; border-radius: 50%; background: #eee; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); appearance: none; -webkit-appearance: none; }
-		.parameter-range::-moz-range-thumb { width: 62px; height: 62px; border: 2px solid #aaa; border-radius: 50%; background: #eee; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
-		.parameter-value { position: absolute; z-index: 13; display: grid; place-items: center; color: #2d3338; font-size: 30px; font-weight: 900; pointer-events: none; }
-		.panel-window.mode-voltage .parameter-value { left: 32px; top: 42px; width: 110px; height: 58px; }
-		.panel-window.mode-turns .parameter-value { left: 35px; top: 97px; width: 110px; height: 58px; }
-		.panel-hit { position: absolute; z-index: 14; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; padding: 0; color: #fff; cursor: pointer; font-family: Arial, Helvetica, sans-serif; font-size: 22px; font-weight: 700; text-shadow: 0 1px 1px rgba(0, 0, 0, .16); }
-		.start-hit { left: 650px; top: 31px; width: 180px; height: 62px; border-radius: 12px; background: #10a65b; box-shadow: 0 4px 6px rgba(0, 0, 0, .24); }
-		.start-hit.is-running { background: #d8433e; }
-		.start-hit.is-paused { background: #f39a19; }
-		.reset-hit { left: 650px; top: 101px; width: 180px; height: 58px; border-radius: 12px; background: #45536c; box-shadow: 0 4px 6px rgba(0, 0, 0, .24); }
-		.button-icon { display: inline-grid; place-items: center; min-width: 20px; font-size: 21px; line-height: 1; }
-		.btn-label { white-space: nowrap; }
-		.panel-hit:hover { filter: brightness(1.05); }
-		.panel-hit:active { transform: translateY(1px); }
-		.panel-hit:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+		.magnetic-stage svg { display:block; width:32px; height:32px; stroke:currentColor; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+		.magnetic-stage button { font-family:Arial, Helvetica, sans-serif; }
+		.book-toggle, #experiment-book { position:absolute; z-index:9; border:1px solid #ffffffa6; background:linear-gradient(#fbfcfe,#e4e9ef); color:#28394a; box-shadow:0 4px 12px #15294155; }
+		.book-toggle { left:1265px; top:42px; display:flex; align-items:center; justify-content:center; gap:9px; width:238px; height:70px; border-radius:16px; font-size:21px; font-weight:700; cursor:pointer; }
+		.book-toggle[aria-expanded=true] { background:#e0f2ff; }
+		.book-toggle span { display:grid; place-items:center; background:#2a658e; color:#fff; font-size:19px; border-radius:18px; min-width:32px; height:32px; }
+		#experiment-book { right:56px; top:140px; width:730px; overflow:hidden; border-radius:18px; background:#f8fafc; }
+		#experiment-book header { display:flex; align-items:center; height:64px; gap:16px; padding:0 18px 0 24px; background:#354d65; color:white; }
+		#experiment-book header strong { font-size:26px; margin-right:auto; }
+		#experiment-book button { color:white; padding:6px 10px; border:0; border-radius:8px; font-size:20px; font-weight:600; background:transparent; cursor:pointer; }
+		#experiment-book button:hover { background:#ffffff2a; }
+		.record-scroll { max-height:296px; overflow:auto; overscroll-behavior:contain; }
+		.record-scroll table { width:100%; border-collapse:separate; border-spacing:0; text-align:center; font-size:22px; font-variant-numeric:tabular-nums; }
+		.record-scroll th { position:sticky; top:0; padding:9px 6px; background:#dee8f2; font-size:19px; line-height:1.1; }
+		.record-scroll td { height:45px; padding:0 6px; border-bottom:1px solid #d7e0e9; }
+		.record-scroll tbody tr:first-child { background:#e3f4ea; font-weight:bold; }
+		.record-scroll p { font-size:21px; text-align:center; }
+		.panel-window { position:absolute; left:510px; top:921px; z-index:10; width:900px; height:159px; border-radius:26px 26px 0 0; background:linear-gradient(#fff,#e4e8ed); box-shadow:0 0 16px #141c2866; color:#26384a; }
+		.panel-window label { position:absolute; left:164px; top:13px; width:485px; font-size:27px; font-weight:700; text-align:center; }
+		.parameter-value { position:absolute; left:24px; top:44px; width:119px; height:70px; display:grid; place-items:center; border-radius:11px; background:#d7edff; border:1px solid #b8d9ef; font-size:34px; font-weight:800; }
+		.parameter-range { --fill:0%; position:absolute; left:168px; top:48px; z-index:2; width:478px; height:62px; margin:0; padding:0; appearance:none; -webkit-appearance:none; background:transparent; cursor:pointer; touch-action:none; }
+		.parameter-range:disabled { cursor:default; }
+		.parameter-range::-webkit-slider-runnable-track { height:15px; border-radius:12px; background:linear-gradient(to right,#2276ad var(--fill),#c7d2de var(--fill)); box-shadow:inset 0 2px 4px #30465c35; }
+		.parameter-range::-moz-range-track { height:15px; border-radius:12px; background:#c7d2de; }
+		.parameter-range::-moz-range-progress { height:15px; border-radius:12px; background:#2276ad; }
+		.parameter-range::-webkit-slider-thumb { width:44px; height:44px; margin-top:-14.5px; border:4px solid #fff; border-radius:50%; background:#2276ad; box-shadow:0 2px 6px #1b365866; appearance:none; -webkit-appearance:none; }
+		.parameter-range::-moz-range-thumb { box-sizing:border-box; width:44px; height:44px; border:4px solid #fff; border-radius:50%; background:#2276ad; box-shadow:0 2px 6px #1b365866; }
+		.parameter-ticks { position:absolute; top:115px; left:190px; width:434px; height:30px; color:#42566b; font-size:19px; font-weight:700; pointer-events:none; }
+		.parameter-ticks span { position:absolute; transform:translateX(-50%); }
+		.parameter-ticks span::before { content:""; display:block; margin:0 auto 3px; width:2px; height:6px; background:#879bae; }
+		.panel-hit { position:absolute; left:673px; width:204px; height:59px; display:flex; align-items:center; justify-content:center; gap:12px; border:0; border-radius:13px; padding:0; color:#fff; cursor:pointer; font-size:23px; font-weight:700; box-shadow:0 3px 5px #20344844; }
+		.start-hit { top:15px; background:linear-gradient(#149764,#09734b); }
+		.start-hit:disabled { background:#617d75; cursor:default; }
+		.start-hit.is-running { background:linear-gradient(#d05149,#b02d2d); }
+		.start-hit.is-paused { background:linear-gradient(#b7751b,#945916); }
+		.start-hit:not(.is-running) .pause-symbol, .start-hit.is-running .play-symbol { display:none; }
+		.reset-hit { top:85px; background:linear-gradient(#566b86,#374c67); }
+		.panel-hit:enabled:hover { filter:brightness(1.08); }
+		.panel-hit:enabled:active { transform:translateY(1px); }
+		.panel-hit:focus-visible, .book-toggle:focus-visible, #experiment-book button:focus-visible { outline:3px solid #2584c6; outline-offset:3px; }
 	`;
 	document.head.appendChild(style);
 }
